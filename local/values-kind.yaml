@@ -24,10 +24,12 @@ be:
   resources:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {cpu: "1", memory: 1Gi}
+  networkPolicy: {ingressNamespace: ingress-nginx}   # kindnet does not enforce it; kept true to the kind setup
 
 fe:
   image: {repository: databridge-fe, tag: kind, pullPolicy: Never}
   replicas: 1
+  networkPolicy: {ingressNamespace: ingress-nginx}
 
 route:
   mode: ingress

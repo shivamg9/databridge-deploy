@@ -1,0 +1,45 @@
+# databridge-db-init: the databases and roles CCT DataBridge needs, on an existing PostgreSQL 16. Install it in the
+# namespace of that PostgreSQL (its admin password Secret is read there), before databridge-be and databridge-jobs:
+#   helm -n openg2p upgrade --install databridge-db-init charts/databridge-db-init -f environments/<env>/values.yaml
+#
+# What the Job does, every time (each step is idempotent):
+#   roles      dbInit.appUser (owns the DataBridge database), dbInit.jobsRole (the jobs engine; databridge-be's
+#              release Job grants it the record schemas only) and dbInit.airflowUser (owns the Airflow database);
+#              each is created, or its password reset to the one in the Secret, and marked "cct-databridge".
+#   databases  dbInit.appDb and dbInit.airflowDb, created when missing; CONNECT revoked from PUBLIC (the server is
+#              shared: other applications' roles cannot connect).
+# It refuses to touch a role or database of the same name that it did not create (no "cct-databridge" mark, or
+# another owner): pick other names then. It never drops anything.
+
+dbInit:
+  postgres:
+    host: commons-postgresql
+    port: 5432
+    adminUser: postgres
+    # The PostgreSQL admin password: an existing Secret in this namespace (the commons release's own).
+    adminSecret:
+      name: commons-postgresql
+      key: postgres-password
+
+  # Secret in this namespace with the three passwords: keys app-password, jobs-password, airflow-password
+  # (scripts/make-secrets.py writes it). The same values go in databridge-be-secrets (POSTGRES_PASSWORD,
+  # JOBS_DB_PASSWORD) and databridge-airflow-metadata (connection).
+  passwordsSecret: databridge-db-init
+
+  appDb: databridge
+  appUser: databridge
+  jobsRole: databridge_jobs
+  airflowDb: databridge_airflow
+  airflowUser: databridge_airflow
+
+  # psql comes from the PostgreSQL image the cluster already runs.
+  image:
+    repository: docker.io/openg2p/postgresql
+    tag: 16.4.0-debian-12-r14
+    pullPolicy: IfNotPresent
+
+  backoffLimit: 4
+  activeDeadlineSeconds: 300
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}

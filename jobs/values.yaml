@@ -48,6 +48,18 @@ data:
 redis:
   enabled: true
   passwordSecretName: databridge-airflow-redis        # key `password` (the same password as in the broker URL)
+  # The chart runs Redis as root by default, which Pod Security "restricted" refuses (the dpiforall namespace
+  # enforces it). The official image runs as its own redis user (uid 999) as well.
+  securityContexts:
+    pod:
+      runAsNonRoot: true
+      runAsUser: 999
+      runAsGroup: 999
+      fsGroup: 999
+      seccompProfile: {type: RuntimeDefault}
+    container:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
   persistence:
     enabled: true
     size: 1Gi
@@ -130,9 +142,29 @@ triggerer:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {cpu: 500m, memory: 1Gi}
 
+# ---- Network policies --------------------------------------------------------------------------------------------
+# The chart's own NetworkPolicies: Redis from the workers and scheduler, the workers' and triggerer's log servers
+# from the api-server. Needed wherever the namespace denies ingress by default (the dpiforall namespace does);
+# without them Redis and the api-server accept no connection at all.
+networkPolicies:
+  enabled: true
+
 # Airflow's UI and REST API stay inside the cluster: databridge-be calls them; people use kubectl port-forward.
 apiServer:
   replicas: 1
+  networkPolicy:
+    ingress:
+      from:
+        # Every component of this release: in Airflow 3 the workers, triggerer and DAG processor reach the
+        # metadata through the api-server's Execution API.
+        - podSelector:
+            matchLabels:
+              tier: airflow
+              release: databridge-jobs
+        # databridge-be calls the REST API (AIRFLOW_API_URL): trigger DAG runs, read their state.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: databridge-be
   # The api-server can take over a minute on a cold start; the chart's default allows 60 s before restarting it.
   startupProbe:
     failureThreshold: 18

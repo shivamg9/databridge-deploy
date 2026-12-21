@@ -15,32 +15,37 @@
 #   - the DataBridge database host as the jobs engine sees it (databridge-jobs-secrets: AIRFLOW_CONN_DATABRIDGE_DB)
 #   - the file store endpoint and bucket as the jobs engine sees them (AIRFLOW_CONN_DATABRIDGE_FILESTORE)
 #
-# Namespace: TODO(dpiforall) - every release goes in the same namespace, given with `helm -n <namespace>`
-# (docs/deploy-runbook.md). Suggested: databridge.
+# Namespace: cct-databridge (checked on the cluster 2026-12-21) - every release goes in it, given with
+# `helm -n cct-databridge` (docs/deploy-runbook.md). The namespace enforces Pod Security "restricted" and has a
+# default-deny-ingress NetworkPolicy: each chart brings the NetworkPolicies its pods need (networkPolicy below,
+# networkPolicies in jobs/values.yaml).
 
 global:
-  hostname: TODO-HOSTNAME                     # TODO(dpiforall): public host name, e.g. databridge.<cluster domain>
-  imageRegistry: ghcr.io/shivamg9             # TODO(dpiforall): or the cluster's mirror of ghcr.io
+  hostname: databridge.openg2p.dpiforall.com  # covered by the dev/internal gateway (*.openg2p.dpiforall.com)
+  imageRegistry: docker.io/ooruio             # private Docker Hub repositories
   imagePullSecrets:
-    - name: TODO-PULL-SECRET                  # TODO(dpiforall): docker-registry Secret for ghcr.io (private images)
+    - name: ooruio-dockerhub                  # docker-registry Secret in cct-databridge (docs/deploy-runbook.md)
 
 # ---- databridge-be -----------------------------------------------------------------------------------------------
 be:
   image:
-    tag: TODO-SHORT-SHA                       # TODO(dpiforall): the databridge-be short git SHA to deploy
+    tag: 10eaf5b                              # databridge-be commit 10eaf5b
   replicas: 2
   config:
-    POSTGRES_HOST: TODO-POSTGRES-HOST         # TODO(dpiforall): DataBridge database host
-    POSTGRES_PORT: "5432"                     # TODO(dpiforall): check
-    POSTGRES_DB: databridge                   # TODO(dpiforall): check the database name
-    POSTGRES_USER: databridge                 # TODO(dpiforall): check the owner role
-    FILE_STORE_ENDPOINT: TODO-MINIO-ENDPOINT  # TODO(dpiforall): MinIO / S3 endpoint, e.g. http://minio.minio:9000
-    FILE_STORE_BUCKET: databridge-uploads     # TODO(dpiforall): check the bucket name
-    SEED_ADMIN_EMAIL: TODO-ADMIN-EMAIL        # TODO(dpiforall): the first Platform Admin's e-mail
-    SEED_OPERATOR_EMAIL: TODO-OPERATOR-EMAIL  # TODO(dpiforall): the first Operator's e-mail (maker-checker needs two people)
+    # The shared openg2p PostgreSQL; database and roles made by charts/databridge-db-init (same names as dbInit below).
+    POSTGRES_HOST: commons-postgresql.openg2p.svc.cluster.local
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: databridge
+    POSTGRES_USER: databridge
+    JOBS_DB_ROLE: databridge_jobs
+    # DataBridge's own MinIO (charts/databridge-minio, release databridge-minio).
+    FILE_STORE_ENDPOINT: http://databridge-minio:9000
+    FILE_STORE_BUCKET: databridge-uploads
+    SEED_ADMIN_EMAIL: admin@databridge.local    # placeholder login (no mailbox needed)
+    SEED_OPERATOR_EMAIL: operator@databridge.local  # placeholder login; maker-checker needs two people
     SEED_READONLY_EMAIL: ""                   # optional
     # The NSIPA Registry. The signature is AIRFLOW_CONN_NSIPA_REGISTRY in databridge-jobs-secrets.
-    NSIPA_REGISTRY_ENDPOINT: TODO-NSIPA-ENDPOINT        # TODO(dpiforall): e.g. https://staff-nsr.openg2p.dpiforall.com
+    NSIPA_REGISTRY_ENDPOINT: https://staff-nsr.openg2p.dpiforall.com   # as the cluster's current DataBridge uses
     NSIPA_REGISTRY_ALLOW_SYNTHETIC: "false"             # TODO(dpiforall): true only for a TEST registry that accepts synthetic records
     NSIPA_REGISTRY_SEND_IDEMPOTENCY_HEADER: "false"     # as in the 2026-12-21 TEST run
     NSIPA_REGISTRY_SEND_CLIENT_HEADERS: "false"         # Content-Type only, as in the 2026-12-21 TEST run
@@ -49,40 +54,52 @@ be:
   resources:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {cpu: "1", memory: 1Gi}
+  networkPolicy:
+    enabled: true
+    ingressNamespace: istio-system            # the Istio ingress gateway's namespace
 
 # ---- databridge-fe -----------------------------------------------------------------------------------------------
 fe:
   image:
-    tag: TODO-SHORT-SHA                       # TODO(dpiforall): the databridge-fe short git SHA to deploy
+    tag: ca8e180                              # databridge-fe commit ca8e180
   replicas: 2
   apiOrigin: ""                               # same origin: the ingress routes /api to the backend
   # TODO(dpiforall): size for the cluster.
   resources:
     requests: {cpu: 50m, memory: 64Mi}
     limits: {cpu: 500m, memory: 256Mi}
+  networkPolicy:
+    enabled: true
+    ingressNamespace: istio-system            # the Istio ingress gateway's namespace
 
 # ---- databridge-ingress ------------------------------------------------------------------------------------------
+# The cluster's shared Istio gateway dev/internal serves *.openg2p.dpiforall.com on HTTP and HTTPS (TLS ends there,
+# credential tls-openg2p-dev-ingress in istio-system), as for the other openg2p services. No gateway is created.
 route:
-  mode: istio                                 # TODO(dpiforall): istio or ingress
+  mode: istio
   tls:
     enabled: true
-    secretName: TODO-TLS-SECRET               # TODO(dpiforall): Istio credentialName (in the gateway's namespace) or Ingress TLS Secret
+    secretName: tls-openg2p-dev-ingress       # the gateway's credential (used only if a gateway were created)
   istio:
-    existingGateway: ""                       # TODO(dpiforall): e.g. istio-system/public to reuse the cluster's gateway; empty = create one
+    existingGateway: dev/internal
     gateway:
       selector:
-        istio: ingressgateway                 # TODO(dpiforall): the ingress gateway's pod labels
+        istio: ingressgateway
+    # TLS ends at the gateway: tell the pods the original scheme and host, as the current DataBridge route does.
+    setRequestHeaders:
+      x-forwarded-proto: https
+      x-forwarded-host: databridge.openg2p.dpiforall.com
   ingress:
-    className: ""                             # TODO(dpiforall): only for mode: ingress
+    className: ""
     annotations: {}
 
 # ---- databridge-jobs (apache-airflow/airflow 1.22.0; base values in jobs/values.yaml) ------------------------------
 images:
   airflow:
-    repository: ghcr.io/shivamg9/databridge-jobs   # TODO(dpiforall): or the cluster's mirror
-    tag: TODO-SHORT-SHA                       # TODO(dpiforall): the databridge-jobs short git SHA to deploy
+    repository: docker.io/ooruio/databridge-jobs
+    tag: 079472f                              # databridge-jobs commit 079472f
 registry:
-  secretName: TODO-PULL-SECRET                # TODO(dpiforall): the same pull Secret as global.imagePullSecrets
+  secretName: ooruio-dockerhub                # the same pull Secret as global.imagePullSecrets
 env:
   - {name: NSIPA_REGISTRY_POOL_SLOTS, value: "2"}
   - {name: AIRFLOW_BACKEND_API_USERNAME, value: "databridge-be"}
@@ -91,8 +108,22 @@ workers:
   celery:
     replicas: 2
   persistence:
-    size: 10Gi                                # TODO(dpiforall): storage class and size for task logs
+    size: 10Gi                                # task logs; the cluster's default storage class (nfs-csi)
   # TODO(dpiforall): size for the cluster.
   resources:
     requests: {cpu: 500m, memory: 1Gi}
     limits: {cpu: "2", memory: 3Gi}
+
+# ---- databridge-db-init (installed in the openg2p namespace) and databridge-minio ---------------------------------
+dbInit:
+  postgres:
+    host: commons-postgresql
+    adminSecret: {name: commons-postgresql, key: postgres-password}
+  appDb: databridge
+  appUser: databridge
+  jobsRole: databridge_jobs
+  airflowDb: databridge_airflow
+  airflowUser: databridge_airflow
+minio:
+  persistence:
+    size: 10Gi                                # nfs-csi (the cluster's default)

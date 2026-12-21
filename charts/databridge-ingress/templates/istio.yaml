@@ -37,11 +37,21 @@ spec:
         - uri: {exact: {{ .Values.route.be.pathPrefix | quote }}}
         - uri: {prefix: {{ printf "%s/" (trimSuffix "/" .Values.route.be.pathPrefix) | quote }}}
       timeout: {{ .Values.route.istio.apiTimeout }}
+      {{- with .Values.route.istio.setRequestHeaders }}
+      headers:
+        request:
+          set: {{- toYaml . | nindent 12 }}
+      {{- end }}
       route:
         - destination:
             host: {{ .Values.route.be.service }}
             port: {number: {{ .Values.route.be.port }}}
     - name: console
+      {{- with .Values.route.istio.setRequestHeaders }}
+      headers:
+        request:
+          set: {{- toYaml . | nindent 12 }}
+      {{- end }}
       route:
         - destination:
             host: {{ .Values.route.fe.service }}

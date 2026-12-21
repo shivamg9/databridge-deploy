@@ -42,3 +42,6 @@ route:
       httpsRedirect: true
     # Request timeout for the API route (large uploads), Istio duration.
     apiTimeout: 300s
+    # Request headers the VirtualService sets on both routes, e.g. when TLS ends at a shared gateway:
+    #   {x-forwarded-proto: https, x-forwarded-host: databridge.example.org}
+    setRequestHeaders: {}

@@ -1,0 +1,24 @@
+{{- if .Values.fe.networkPolicy.enabled }}
+# Who may open a connection to the console pods, for namespaces that deny all ingress by default (the dpiforall
+# namespace does): the ingress gateway or controller only. The kubelet's probes are not subject to this policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "databridge-fe.fullname" . }}
+  labels: {{- include "databridge-fe.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "databridge-fe.selector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.fe.networkPolicy.ingressNamespace }}
+        {{- with .Values.fe.networkPolicy.extraFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 8080
+{{- end }}

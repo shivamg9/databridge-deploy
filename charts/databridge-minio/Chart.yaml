@@ -1,0 +1,8 @@
+apiVersion: v2
+name: databridge-minio
+description: >-
+  CCT DataBridge's own file store: MinIO (the image the cluster already runs for openg2p), its volume, and a Job
+  that creates the uploads bucket and the two limited users (databridge-be read-write, databridge-jobs read only).
+type: application
+version: 0.1.0
+appVersion: "2023.12.23"

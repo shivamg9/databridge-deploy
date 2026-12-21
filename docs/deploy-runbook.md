@@ -25,6 +25,12 @@ secret.
 ## Before the first install
 
 1. **Namespace:** `kubectl create namespace $NS` (with Istio, label it for sidecar injection if the cluster uses it).
+   On dpiforall the namespace is `cct-databridge`, which exists already: it enforces Pod Security `restricted` and
+   has a `default-deny-ingress` NetworkPolicy. Every pod here meets `restricted` (Redis included, see
+   `jobs/values.yaml`), and each release brings the NetworkPolicies its pods need: the ingress gateway's namespace
+   to the console and the API, the console and the Airflow pods to the API, the Airflow components and the API to
+   the Airflow api-server, and the chart's own Airflow policies (Redis, log servers). Check with
+   `kubectl -n $NS apply --dry-run=server` on the rendered manifests: no PodSecurity warning.
 2. **Databases** (PostgreSQL 16), created by the database administrator:
    - the DataBridge database (`be.config.POSTGRES_DB`, default `databridge`) owned by `be.config.POSTGRES_USER`;
    - the role `jobs_rw`: either give the owner role `CREATEROLE` (the release Job then creates it with
@@ -59,7 +65,14 @@ secret.
     E=environments/dpiforall/values.yaml
     helm repo add apache-airflow https://airflow.apache.org && helm repo update
 
-    # 1. Secrets (above)
+    # 1. Secrets (above). On dpiforall: python3 scripts/make-secrets.py --out <folder outside the repo>, then
+    #    apply <out>/openg2p.secrets.yaml in openg2p and <out>/cct-databridge.secrets.yaml in $NS.
+    # 1a. Databases and roles on the shared PostgreSQL (openg2p namespace, like the openg2p charts' postgres-init):
+    helm -n openg2p upgrade --install databridge-db-init charts/databridge-db-init -f $E --wait --timeout 5m
+    kubectl -n openg2p logs job/databridge-db-init
+    # 1b. File store: DataBridge's own MinIO, then its bucket and users (post-install Job)
+    helm -n $NS upgrade --install databridge-minio charts/databridge-minio -f $E --wait --timeout 10m
+    kubectl -n $NS logs job/databridge-minio-init
     # 2. Backend: the release Job runs migrations and the seed first; the pods start when it succeeds
     helm -n $NS upgrade --install databridge-be charts/databridge-be -f $E --wait --timeout 10m
     kubectl -n $NS logs job/databridge-be-release
@@ -78,6 +91,29 @@ secret.
 
 If the release Job fails, the install stops before any API pod starts: read its log, fix, run the same command again
 (every step is idempotent).
+
+### Replacing the earlier DataBridge on dpiforall
+
+`cct-databridge` still runs the earlier DataBridge (a Node.js prototype, applied with kubectl, not Helm):
+Deployments `databridge-backend` and `databridge-frontend`, Services `backend` and `databridge-frontend`, the
+VirtualService `databridge` (same host, gateway `dev/internal`), the ConfigMap `databridge-nsr-config`, the Secret
+`databridge-secrets`, the PVC `databridge-data` (its records file) and the NetworkPolicies
+`backend-from-frontend` and `frontend-from-ingress-controller`. None of their names collide with these releases,
+so steps 1 to 4 can run beside it. Two things cannot:
+
+- **The route.** Both VirtualServices claim `databridge.openg2p.dpiforall.com` on `dev/internal`; Istio then picks
+  one, not reliably. At cutover, delete the old one, then install step 5 at once:
+
+      kubectl -n $NS delete virtualservice databridge
+      helm -n $NS upgrade --install databridge-ingress charts/databridge-ingress -f $E
+
+  Rolling back the cutover: `helm -n $NS uninstall databridge-ingress` and re-apply the old VirtualService (save it
+  first: `kubectl -n $NS get virtualservice databridge -o yaml > <outside the repo>/old-vs.yaml`).
+- **Its data.** The prototype's records are in the PVC `databridge-data`, not in PostgreSQL; nothing here migrates
+  them. Keep the PVC (its storage class retains the volume) until the owner says the records are no longer needed.
+
+Once the new system has passed the first-day checks, scale the old Deployments to 0, and remove the old objects
+only with the owner's OK. Leave `default-deny-ingress` in place.
 
 ## First-day checks
 

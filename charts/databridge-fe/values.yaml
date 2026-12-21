@@ -57,6 +57,14 @@ fe:
     readOnlyRootFilesystem: true
     capabilities: {drop: [ALL]}
 
+  # NetworkPolicy allowing the ingress namespace to reach the console. Needed wherever the namespace denies ingress
+  # by default; harmless elsewhere.
+  networkPolicy:
+    enabled: true
+    # Namespace of the ingress gateway or controller (istio-system, ingress-nginx...).
+    ingressNamespace: istio-system
+    extraFrom: []
+
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []

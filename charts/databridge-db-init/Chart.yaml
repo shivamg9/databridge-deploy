@@ -1,0 +1,8 @@
+apiVersion: v2
+name: databridge-db-init
+description: >-
+  Creates CCT DataBridge's databases and roles on an existing PostgreSQL (on dpiforall, the shared
+  commons-postgresql, the way the openg2p charts' postgres-init Jobs do). Installed in the PostgreSQL's namespace.
+type: application
+version: 0.1.0
+appVersion: "16"
