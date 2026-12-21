@@ -1,0 +1,34 @@
+{{- if .Values.be.networkPolicy.enabled }}
+# Who may open a connection to the API pods, for namespaces that deny all ingress by default (the dpiforall
+# namespace does). The kubelet's probes come from the node and are not subject to this policy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "databridge-be.fullname" . }}
+  labels: {{- include "databridge-be.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "databridge-be.selector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # The ingress gateway or controller: /api is routed straight to the API.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.be.networkPolicy.ingressNamespace }}
+        # The console's nginx, when a request for /api reaches it.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: databridge-fe
+        # The jobs engine (every Airflow component of the databridge-jobs release) calls the internal API.
+        - podSelector:
+            matchLabels:
+              tier: airflow
+              release: {{ .Values.be.airflowReleaseName }}
+        {{- with .Values.be.networkPolicy.extraFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.be.config.BACKEND_PORT | default "8000" | int }}
+{{- end }}

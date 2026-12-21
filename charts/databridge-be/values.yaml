@@ -112,6 +112,15 @@ be:
   # Writable scratch space (uploads spooled while received, gunicorn heartbeat files).
   tmpSizeLimit: 2Gi
 
+  # NetworkPolicy allowing the API's callers: the ingress namespace, the console pods and the databridge-jobs
+  # (Airflow) pods. Needed wherever the namespace denies ingress by default; harmless elsewhere.
+  networkPolicy:
+    enabled: true
+    # Namespace of the ingress gateway or controller that routes /api here (istio-system, ingress-nginx...).
+    ingressNamespace: istio-system
+    # More NetworkPolicy peers, e.g. [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}].
+    extraFrom: []
+
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []

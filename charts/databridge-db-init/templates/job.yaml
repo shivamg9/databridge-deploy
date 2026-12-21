@@ -1,0 +1,125 @@
+{{- $d := .Values.dbInit }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-sql
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: databridge
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-1"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  # Values arrive as psql variables and are quoted with format(%I / %L): no name or password is ever pasted into SQL.
+  init.sql: |
+    \set ON_ERROR_STOP on
+    -- Passwords from the container's environment (the Secret), never on the command line.
+    \getenv app_pw APP_PW
+    \getenv jobs_pw JOBS_PW
+    \getenv airflow_pw AIRFLOW_PW
+    SELECT (coalesce(:'app_pw', '') = '' OR coalesce(:'jobs_pw', '') = '' OR coalesce(:'airflow_pw', '') = '') AS missing \gset
+    \if :missing
+      SELECT format('DO $g$ BEGIN RAISE EXCEPTION %L; END $g$', 'a password is empty in the passwords Secret') \gexec
+    \endif
+    -- Refuse a role of the same name that was not created for CCT DataBridge.
+    SELECT format('DO $g$ BEGIN RAISE EXCEPTION %L; END $g$',
+                  'role ' || r.rolname || ' exists but was not created for CCT DataBridge: choose another name')
+      FROM pg_roles r
+     WHERE r.rolname IN (:'app_user', :'jobs_role', :'airflow_user')
+       AND coalesce(shobj_description(r.oid, 'pg_authid'), '') <> 'cct-databridge' \gexec
+    -- Refuse a database of the same name owned by someone else.
+    SELECT format('DO $g$ BEGIN RAISE EXCEPTION %L; END $g$',
+                  'database ' || d.datname || ' exists with another owner: choose another name')
+      FROM pg_database d JOIN pg_roles o ON o.oid = d.datdba
+     WHERE (d.datname = :'app_db' AND o.rolname <> :'app_user')
+        OR (d.datname = :'airflow_db' AND o.rolname <> :'airflow_user') \gexec
+
+    -- Roles: create, or reset the password to the Secret's; then mark them.
+    SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', v.r, v.p)
+      FROM (VALUES (:'app_user', :'app_pw'), (:'jobs_role', :'jobs_pw'), (:'airflow_user', :'airflow_pw')) v(r, p)
+     WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v.r) \gexec
+    SELECT format('ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L', v.r, v.p)
+      FROM (VALUES (:'app_user', :'app_pw'), (:'jobs_role', :'jobs_pw'), (:'airflow_user', :'airflow_pw')) v(r, p) \gexec
+    SELECT format('COMMENT ON ROLE %I IS %L', v.r, 'cct-databridge')
+      FROM (VALUES (:'app_user'), (:'jobs_role'), (:'airflow_user')) v(r) \gexec
+
+    -- Databases: create when missing; only their own roles may connect (the server is shared).
+    SELECT format('CREATE DATABASE %I OWNER %I', v.d, v.o)
+      FROM (VALUES (:'app_db', :'app_user'), (:'airflow_db', :'airflow_user')) v(d, o)
+     WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = v.d) \gexec
+    SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', v.d)
+      FROM (VALUES (:'app_db'), (:'airflow_db')) v(d) \gexec
+    -- The jobs role's CONNECT and schema grants are given by databridge-be's release Job (grant_jobs_role).
+    SELECT 'databases ' || :'app_db' || ', ' || :'airflow_db' || ' and roles ready' AS result;
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/part-of: databridge
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    # Kept after success so its log can be read; replaced by the next run.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ $d.backoffLimit }}
+  activeDeadlineSeconds: {{ $d.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Chart.Name }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: psql
+          image: "{{ $d.image.repository }}:{{ $d.image.tag }}"
+          imagePullPolicy: {{ $d.image.pullPolicy }}
+          command:
+            - /opt/bitnami/postgresql/bin/psql
+            - --no-psqlrc
+            - --host={{ $d.postgres.host }}
+            - --port={{ $d.postgres.port }}
+            - --username={{ $d.postgres.adminUser }}
+            - --dbname=postgres
+            - --set=app_db={{ $d.appDb }}
+            - --set=app_user={{ $d.appUser }}
+            - --set=jobs_role={{ $d.jobsRole }}
+            - --set=airflow_db={{ $d.airflowDb }}
+            - --set=airflow_user={{ $d.airflowUser }}
+            - --file=/sql/init.sql
+          env:
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: {{ $d.postgres.adminSecret.name }}, key: {{ $d.postgres.adminSecret.key }}}}
+            - name: PGCONNECT_TIMEOUT
+              value: "10"
+            # Read by init.sql with \getenv.
+            - name: APP_PW
+              valueFrom: {secretKeyRef: {name: {{ $d.passwordsSecret }}, key: app-password}}
+            - name: JOBS_PW
+              valueFrom: {secretKeyRef: {name: {{ $d.passwordsSecret }}, key: jobs-password}}
+            - name: AIRFLOW_PW
+              valueFrom: {secretKeyRef: {name: {{ $d.passwordsSecret }}, key: airflow-password}}
+          resources: {{- toYaml $d.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: sql, mountPath: /sql, readOnly: true}
+      volumes:
+        - name: sql
+          configMap: {name: {{ .Release.Name }}-sql}

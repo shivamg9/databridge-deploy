@@ -1,0 +1,41 @@
+# databridge-minio: the file store of CCT DataBridge, in the DataBridge namespace. Install it before databridge-be:
+#   helm -n <namespace> upgrade --install databridge-minio charts/databridge-minio -f environments/<env>/values.yaml
+# The uploads (landing copies of every file) live on its volume: back it up (docs/deploy-runbook.md, Backups).
+
+minio:
+  # The Bitnami MinIO image openg2p's commons-minio runs on the cluster (non-root, uid 1001; includes mc).
+  image:
+    repository: docker.io/openg2p/minio
+    tag: 2023.12.23-debian-11-r2
+    pullPolicy: IfNotPresent
+
+  # Secret with keys root-user, root-password (MinIO admin), be-secret-key, jobs-secret-key (the two users'
+  # passwords; the same values as FILE_STORE_SECRET_KEY in databridge-be-secrets and the password of
+  # AIRFLOW_CONN_DATABRIDGE_FILESTORE in databridge-jobs-secrets). scripts/make-secrets.py writes it.
+  existingSecret: databridge-minio
+
+  bucket: databridge-uploads
+  beAccessKey: databridge-be        # be.config.FILE_STORE_ACCESS_KEY
+  jobsAccessKey: databridge-jobs    # be.config.FILE_STORE_JOBS_ACCESS_KEY, login of AIRFLOW_CONN_DATABRIDGE_FILESTORE
+
+  persistence:
+    size: 10Gi
+    storageClass: ""                # empty = the cluster's default (nfs-csi on dpiforall)
+
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+  # Who may reach the S3 API (port 9000): the API pods, the Airflow pods (the jobs engine reads files) and the
+  # bucket Job. The MinIO console is not enabled.
+  networkPolicy:
+    enabled: true
+    beSelector: {app.kubernetes.io/name: databridge-be}
+    jobsSelector: {tier: airflow, release: databridge-jobs}
+
+  init:
+    backoffLimit: 6
+    activeDeadlineSeconds: 600
+
+  nodeSelector: {}
+  tolerations: []

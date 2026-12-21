@@ -36,6 +36,7 @@ Generate random values with `python -c "import secrets; print(secrets.token_urls
 | | `AIRFLOW_CONN_NSIPA_REGISTRY` | JSON connection whose password is the **NSIPA Registry signature** | |
 | | `AIRFLOW_BACKEND_API_PASSWORD` | Airflow user `databridge-be`, created by the migration Job | `AIRFLOW_PASSWORD` |
 | | `AIRFLOW_ADMIN_PASSWORD` | Airflow UI admin (`airflow`), created by the migration Job | |
+| | `AIRFLOW_CONN_DATABRIDGE_ALERT_WEBHOOK` | optional: JSON connection to an alert webhook, e.g. `{"conn_type": "http", "host": "https://alerts.example/hook", "password": "<bearer token or empty>"}`. Unset = no alert is sent (databridge-jobs `dags/common/alerts.py`) | |
 | `databridge-airflow-metadata` | `connection` | `postgresql+psycopg://airflow:<password>@<host>:5432/airflow` (Airflow metadata database) | |
 | `databridge-airflow-broker` | `connection` | `redis://:<password>@databridge-jobs-redis:6379/0` | password = `databridge-airflow-redis` |
 | `databridge-airflow-redis` | `password` | Redis (Celery broker) password | |
