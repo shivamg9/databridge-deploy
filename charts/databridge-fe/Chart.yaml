@@ -1,0 +1,7 @@
+apiVersion: v2
+name: databridge-fe
+description: CCT DataBridge console (React build served by nginx; API origin set at run time)
+type: application
+version: 0.1.0
+# The image tag to deploy is the short git SHA CI pushed (fe.image.tag); appVersion is only the fallback.
+appVersion: "latest"

@@ -1,0 +1,15 @@
+# Local test only: pods in the databridge namespace may reach other pods and Services in the cluster, and nothing
+# outside it. kind's default network plugin (kindnet) does not enforce NetworkPolicy, so local/run-kind.sh also adds
+# a firewall rule on the kind node that drops every new connection from the pod network to an address outside it,
+# and checks that a pod cannot reach the internet before any release is installed. Whatever the destination
+# settings say, no request can leave the kind cluster (in particular, none can reach the real NSIPA Registry).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: no-egress-outside-cluster
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}

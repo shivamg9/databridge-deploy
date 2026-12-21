@@ -1,0 +1,26 @@
+# helm lint and helm template for every chart and values combination (scripts/lint.sh). Needs no secrets.
+name: Lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.18.0
+      - name: helm lint and template
+        run: bash scripts/lint.sh
+      - name: No secret values committed
+        run: |
+          # Only the example files may hold secret-looking keys, and only placeholders.
+          ! grep -rnE "(password|secret|token|key)[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9_\-]{24,}" \
+              --include=*.yaml --include=*.yml --include=*.json --exclude-dir=.generated . | grep -vE "CHANGE_ME|TODO|secretKeyRef|remoteRef|secretName|SecretName|existingSecret"

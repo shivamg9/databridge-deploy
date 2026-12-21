@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "databridge-fe.fullname" . }}
+  labels: {{- include "databridge-fe.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.fe.service.type }}
+  selector: {{- include "databridge-fe.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.fe.service.port }}
+      targetPort: http

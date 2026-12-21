@@ -1,0 +1,44 @@
+# databridge-ingress chart defaults. Environment values go in environments/<env>/values.yaml (this chart reads
+# `global` and `route`).
+#
+# Only two prefixes are routed: /api -> databridge-be, everything else -> databridge-fe. The backend's internal API
+# (/internal) is never routed: a request for it reaches the console, which answers 404. Airflow is not exposed.
+
+global:
+  # true only to render an unfinished environment file (lint); an install refuses TODO- placeholders.
+  allowPlaceholders: false
+  # The public host name. Empty = every host (local tests only; TLS needs a host name).
+  hostname: ""
+
+route:
+  # ingress: a networking.k8s.io/v1 Ingress. istio: an Istio Gateway (optional) and VirtualService. none: nothing.
+  mode: ingress
+
+  fe:
+    service: databridge-fe
+    port: 8080
+  be:
+    service: databridge-be
+    port: 8000
+    pathPrefix: /api
+
+  tls:
+    enabled: false
+    # Ingress: the TLS Secret in this namespace. Istio: the gateway's credentialName (a Secret in the ingress
+    # gateway's namespace, usually istio-system).
+    secretName: ""
+
+  ingress:
+    className: ""
+    annotations: {}
+    # e.g. for ingress-nginx: nginx.ingress.kubernetes.io/proxy-body-size: 50m (keep at or above max_upload_mb)
+
+  istio:
+    # Use a gateway that already exists (namespace/name, e.g. istio-system/public); empty = create one below.
+    existingGateway: ""
+    gateway:
+      selector:
+        istio: ingressgateway
+      httpsRedirect: true
+    # Request timeout for the API route (large uploads), Istio duration.
+    apiTimeout: 300s

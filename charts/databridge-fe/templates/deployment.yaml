@@ -1,0 +1,68 @@
+{{- include "databridge.noPlaceholders" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "databridge-fe.fullname" . }}
+  labels: {{- include "databridge-fe.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.fe.replicas }}
+  selector:
+    matchLabels: {{- include "databridge-fe.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "databridge-fe.labels" . | nindent 8 }}
+      {{- with .Values.fe.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext: {{- toYaml .Values.fe.podSecurityContext | nindent 8 }}
+      containers:
+        - name: console
+          image: {{ include "databridge-fe.image" . }}
+          imagePullPolicy: {{ .Values.fe.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: CONSOLE_API_ORIGIN
+              value: {{ .Values.fe.apiOrigin | toString | quote }}
+            - name: CONSOLE_PAGE_SIZE
+              value: {{ .Values.fe.pageSize | toString | quote }}
+            - name: CONSOLE_CLOCK_INTERVAL_MS
+              value: {{ .Values.fe.clockIntervalMs | toString | quote }}
+            - name: CONSOLE_BATCH_POLL_MS
+              value: {{ .Values.fe.batchPollMs | toString | quote }}
+            - name: BACKEND_UPSTREAM
+              value: {{ .Values.fe.backendUpstream | default (printf "http://%s:%v" .Values.fe.be.releaseName .Values.fe.be.port) | quote }}
+            - name: NGINX_CLIENT_MAX_BODY_SIZE
+              value: {{ .Values.fe.clientMaxBodySize | quote }}
+            - name: NGINX_PROXY_READ_TIMEOUT
+              value: {{ .Values.fe.proxyReadTimeout | quote }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            {{- toYaml .Values.fe.probes.readiness | nindent 12 }}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            {{- toYaml .Values.fe.probes.liveness | nindent 12 }}
+          resources: {{- toYaml .Values.fe.resources | nindent 12 }}
+          securityContext: {{- toYaml .Values.fe.securityContext | nindent 12 }}
+          # Read-only root: nginx renders its config into conf.d and keeps its pid and caches in /tmp.
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: conf, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+      {{- with .Values.fe.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.fe.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.fe.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

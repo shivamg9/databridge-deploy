@@ -1,0 +1,12 @@
+# Never committed: generated local secrets, filled-in secret files, kubeconfigs, chart packages.
+local/.generated/
+*.secret.yaml
+secrets.yaml
+!secrets/secrets.example.yaml
+.env
+.env.*
+kubeconfig*
+*.tgz
+charts/*/charts/
+__pycache__/
+*.py[cod]

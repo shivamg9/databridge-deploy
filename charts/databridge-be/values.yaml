@@ -1,0 +1,118 @@
+# databridge-be chart defaults. Infrastructure values for an environment go in environments/<env>/values.yaml
+# (one file shared by every DataBridge release; this chart reads `global` and `be`).
+#
+# Secrets are never set here: the pods read them from the Secret named in be.existingSecret (envFrom; every key
+# becomes an environment variable). See secrets/ for the key names.
+
+global:
+  # true only to render an unfinished environment file (lint); an install refuses TODO- placeholders.
+  allowPlaceholders: false
+  # Public host name of the console and API, e.g. databridge.example.org. Added to DJANGO_ALLOWED_HOSTS.
+  hostname: ""
+  # Registry for images whose repository is left empty: <imageRegistry>/databridge-be.
+  imageRegistry: ghcr.io/shivamg9
+  # Pull secrets for a private registry, e.g. [{name: ghcr-pull}].
+  imagePullSecrets: []
+
+be:
+  image:
+    repository: ""            # empty = <global.imageRegistry>/databridge-be
+    tag: ""                   # the short git SHA CI pushed; empty = the chart's appVersion (do not deploy that)
+    pullPolicy: IfNotPresent
+
+  replicas: 2
+  # Secret with DJANGO_SECRET_KEY, POSTGRES_PASSWORD, JOBS_DB_PASSWORD, INTERNAL_SERVICE_TOKEN, FILE_STORE_SECRET_KEY,
+  # AIRFLOW_PASSWORD, SEED_ADMIN_PASSWORD and the optional keys listed in secrets/README.md. Created before install.
+  existingSecret: databridge-be-secrets
+
+  # Release name of the Airflow chart (databridge-jobs): AIRFLOW_API_URL defaults to its api-server Service.
+  airflowReleaseName: databridge-jobs
+  airflowApiPort: 8080
+
+  # Host names accepted besides global.hostname, the Service names and localhost (probes).
+  extraAllowedHosts: []
+
+  # Non-secret settings, as environment variables. Every name and its default is documented in
+  # databridge-be/.env.example; a name not listed here, or set to "", takes that default. Values must be strings.
+  config:
+    DJANGO_DEBUG: "false"
+    TIME_ZONE: "Africa/Lagos"
+    LOG_LEVEL: "INFO"
+    # Kubernetes: the release Job runs migrations and the seed once per release; pods only serve.
+    MIGRATE_ON_START: "false"
+    GUNICORN_WORKERS: "4"
+    GUNICORN_TIMEOUT: "60"
+    BACKEND_PORT: "8000"
+    # DataBridge database (the app's owner role; the jobs role is created or granted by the release Job).
+    POSTGRES_HOST: ""
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: "databridge"
+    POSTGRES_USER: "databridge"
+    JOBS_DB_ROLE: "jobs_rw"
+    # File store (S3 API).
+    FILE_STORE_ENDPOINT: ""
+    FILE_STORE_BUCKET: "databridge-uploads"
+    FILE_STORE_REGION: "us-east-1"
+    FILE_STORE_ACCESS_KEY: "databridge-be"
+    FILE_STORE_JOBS_ACCESS_KEY: "databridge-jobs"
+    # Airflow REST API user (password: AIRFLOW_PASSWORD in the Secret).
+    AIRFLOW_USERNAME: "databridge-be"
+    # First Platform Admin (password: SEED_ADMIN_PASSWORD in the Secret; set only when the user is created).
+    SEED_ADMIN_EMAIL: ""
+    SEED_OPERATOR_EMAIL: ""
+    SEED_READONLY_EMAIL: ""
+    # Destination "NSIPA Registry": written to the destination row by the seed on every release.
+    NSIPA_REGISTRY_ENDPOINT: ""
+    NSIPA_REGISTRY_INSECURE_TEST_ENDPOINT: "false"
+    NSIPA_REGISTRY_ALLOW_SYNTHETIC: "false"
+    NSIPA_REGISTRY_SEND_IDEMPOTENCY_HEADER: "false"
+    NSIPA_REGISTRY_SEND_CLIENT_HEADERS: "false"
+    NSIPA_REGISTRY_POOL_SLOTS: "2"
+    # The jobs engine calls the backend's internal API with this name in its token (INTERNAL_SERVICE_TOKEN).
+    INTERNAL_SERVICE_NAME: "databridge-jobs"
+
+  service:
+    type: ClusterIP
+    port: 8000
+
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+  probes:
+    readiness: {initialDelaySeconds: 10, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 3}
+    # Generous: the health check also reaches the database; a short database outage should not restart pods.
+    liveness: {initialDelaySeconds: 30, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 6}
+
+  # pre-install/pre-upgrade Job: docker/release.sh (migrate, grant_jobs_role, seed).
+  release:
+    enabled: true
+    backoffLimit: 2
+    activeDeadlineSeconds: 900
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {cpu: "1", memory: 1Gi}
+
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+  # Writable scratch space (uploads spooled while received, gunicorn heartbeat files).
+  tmpSizeLimit: 2Gi
+
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

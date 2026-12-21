@@ -1,0 +1,7 @@
+apiVersion: v2
+name: databridge-be
+description: CCT DataBridge backend (Django API, gunicorn) with its release Job (migrations, jobs-role grants, seed)
+type: application
+version: 0.1.0
+# The image tag to deploy is the short git SHA CI pushed (be.image.tag); appVersion is only the fallback.
+appVersion: "latest"

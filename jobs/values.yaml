@@ -1,0 +1,150 @@
+# databridge-jobs on the official Apache Airflow Helm chart, pinned: apache-airflow/airflow 1.22.0
+#   helm repo add apache-airflow https://airflow.apache.org
+#   helm upgrade --install databridge-jobs apache-airflow/airflow --version 1.22.0 \
+#     -f jobs/values.yaml -f environments/<env>/values.yaml
+#
+# The image is databridge-jobs (the official Airflow 3.4.1 image plus the DataBridge DAGs and code, baked in: no
+# git-sync, no DAG volume). CeleryExecutor with 2 workers. Secrets are never set here: the chart reads the Secrets
+# named below (created before install; secrets/ lists every name and key).
+#
+# The release name must be databridge-jobs: databridge-be calls http://databridge-jobs-api-server:8080.
+
+airflowVersion: "3.4.1"
+defaultAirflowTag: "3.4.1"
+images:
+  airflow:
+    repository: ghcr.io/shivamg9/databridge-jobs
+    tag: ""                         # the short git SHA CI pushed (set per environment)
+    pullPolicy: IfNotPresent
+  # The migration Job uses our image too: it runs docker/bootstrap.sh after `airflow db migrate`.
+  useDefaultImageForMigration: false
+
+executor: CeleryExecutor
+
+uid: 50000
+gid: 0
+securityContexts:
+  pod:
+    runAsNonRoot: true
+    runAsUser: 50000
+    runAsGroup: 0
+    fsGroup: 0
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    allowPrivilegeEscalation: false
+    capabilities: {drop: [ALL]}
+
+# DAGs are in the image.
+dags:
+  persistence: {enabled: false}
+  gitSync: {enabled: false}
+
+# ---- Databases and keys: Secrets created before install ----------------------------------------------------------
+postgresql:
+  enabled: false                    # an external PostgreSQL holds the Airflow metadata database
+data:
+  metadataSecretName: databridge-airflow-metadata     # key `connection`
+  brokerUrlSecretName: databridge-airflow-broker      # key `connection`: redis://:<password>@databridge-jobs-redis:6379/0
+redis:
+  enabled: true
+  passwordSecretName: databridge-airflow-redis        # key `password` (the same password as in the broker URL)
+  persistence:
+    enabled: true
+    size: 1Gi
+fernetKeySecretName: databridge-airflow-fernet        # key `fernet-key`
+apiSecretKeySecretName: databridge-airflow-api-secret # key `api-secret-key` (Airflow 3's webserver secret key)
+jwtSecretName: databridge-airflow-jwt                 # key `jwt-secret`
+
+# DataBridge connections and passwords (AIRFLOW_CONN_*, AIRFLOW_BACKEND_API_PASSWORD, AIRFLOW_ADMIN_PASSWORD) as
+# environment variables in every Airflow container.
+extraEnvFrom: |
+  - secretRef:
+      name: databridge-jobs-secrets
+
+env:
+  # Slots of the pool nsipa_registry: parallel sends to the NSIPA Registry. Keep NSIPA_REGISTRY_POOL_SLOTS in
+  # databridge-be equal. Set by docker/bootstrap.sh on every install and upgrade.
+  - {name: NSIPA_REGISTRY_POOL_SLOTS, value: "2"}
+  - {name: AIRFLOW_BACKEND_API_USERNAME, value: "databridge-be"}
+  - {name: AIRFLOW_ADMIN_USERNAME, value: "airflow"}
+
+# No user from values (its password would be in plain text): docker/bootstrap.sh creates the admin and
+# databridge-be's API user from databridge-jobs-secrets.
+createUserJob:
+  enabled: false
+migrateDatabaseJob:
+  enabled: true
+  # Then: the pool nsipa_registry and the two users. The send DAGs (cct_load, cct_retry, cct_send_retry,
+  # cct_trigger_reconciler) start paused because their files say so (is_paused_upon_creation=True).
+  args:
+    - "bash"
+    - "-c"
+    - "airflow db migrate && exec /opt/airflow/databridge/bootstrap.sh"
+
+# ---- airflow.cfg -------------------------------------------------------------------------------------------------
+# Numbers here are the documented defaults of databridge-jobs (docs/performance.md, docs/resilience-report.md).
+config:
+  core:
+    auth_manager: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    # Any other DAG that appears in this Airflow (another project's) also starts paused.
+    dags_are_paused_at_creation: "True"
+    load_examples: "False"
+    parallelism: 32
+  scheduler:
+    # A running task with no heartbeat for this long (its worker died) is failed and retried from its checkpoint.
+    task_instance_heartbeat_timeout: 90
+    # A task queued this long without starting (its message was lost with Redis) is queued again.
+    task_queued_timeout: 180
+  celery:
+    worker_concurrency: 16
+  api_auth:
+    jwt_issuer: airflow
+
+# ---- Components --------------------------------------------------------------------------------------------------
+workers:
+  celery:
+    replicas: 2
+  persistence:
+    enabled: true
+    size: 10Gi
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {cpu: "2", memory: 3Gi}
+
+scheduler:
+  replicas: 1
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "1", memory: 2Gi}
+
+dagProcessor:
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+triggerer:
+  persistence:
+    enabled: true
+    size: 2Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 1Gi}
+
+# Airflow's UI and REST API stay inside the cluster: databridge-be calls them; people use kubectl port-forward.
+apiServer:
+  replicas: 1
+  # The api-server can take over a minute on a cold start; the chart's default allows 60 s before restarting it.
+  startupProbe:
+    failureThreshold: 18
+    periodSeconds: 10
+    timeoutSeconds: 20
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "1", memory: 2Gi}
+
+statsd:
+  enabled: false                    # no metrics consumer yet
+pgbouncer:
+  enabled: false
+flower:
+  enabled: false

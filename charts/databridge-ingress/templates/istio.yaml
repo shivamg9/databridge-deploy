@@ -1,0 +1,49 @@
+{{- if eq .Values.route.mode "istio" }}
+{{- $gateway := .Values.route.istio.existingGateway | default .Release.Name }}
+{{- if not .Values.route.istio.existingGateway }}
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "databridge-ingress.labels" . | nindent 4 }}
+spec:
+  selector: {{- toYaml .Values.route.istio.gateway.selector | nindent 4 }}
+  servers:
+    - hosts: [{{ include "databridge-ingress.host" . | quote }}]
+      port: {number: 80, name: http, protocol: HTTP}
+      {{- if and .Values.route.tls.enabled .Values.route.istio.gateway.httpsRedirect }}
+      tls: {httpsRedirect: true}
+      {{- end }}
+    {{- if .Values.route.tls.enabled }}
+    - hosts: [{{ include "databridge-ingress.host" . | quote }}]
+      port: {number: 443, name: https, protocol: HTTPS}
+      tls:
+        mode: SIMPLE
+        credentialName: {{ required "route.tls.secretName is required when route.tls.enabled" .Values.route.tls.secretName }}
+    {{- end }}
+---
+{{- end }}
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "databridge-ingress.labels" . | nindent 4 }}
+spec:
+  hosts: [{{ include "databridge-ingress.host" . | quote }}]
+  gateways: [{{ $gateway | quote }}]
+  http:
+    - name: api
+      match:
+        - uri: {exact: {{ .Values.route.be.pathPrefix | quote }}}
+        - uri: {prefix: {{ printf "%s/" (trimSuffix "/" .Values.route.be.pathPrefix) | quote }}}
+      timeout: {{ .Values.route.istio.apiTimeout }}
+      route:
+        - destination:
+            host: {{ .Values.route.be.service }}
+            port: {number: {{ .Values.route.be.port }}}
+    - name: console
+      route:
+        - destination:
+            host: {{ .Values.route.fe.service }}
+            port: {number: {{ .Values.route.fe.port }}}
+{{- end }}

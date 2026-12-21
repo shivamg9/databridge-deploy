@@ -1,0 +1,63 @@
+{{- include "databridge.noPlaceholders" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "databridge-be.fullname" . }}
+  labels: {{- include "databridge-be.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.be.hpa.enabled }}
+  replicas: {{ .Values.be.replicas }}
+  {{- end }}
+  selector:
+    matchLabels: {{- include "databridge-be.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "databridge-be.labels" . | nindent 8 }}
+      {{- with .Values.be.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "databridge-be.pullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      securityContext: {{- toYaml .Values.be.podSecurityContext | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "databridge-be.image" . }}
+          imagePullPolicy: {{ .Values.be.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.be.config.BACKEND_PORT | default "8000" | int }}
+          env: {{- include "databridge-be.env" . | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ .Values.be.existingSecret }}
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health/
+              port: http
+              httpHeaders: [{name: Host, value: localhost}]
+            {{- toYaml .Values.be.probes.readiness | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health/
+              port: http
+              httpHeaders: [{name: Host, value: localhost}]
+            {{- toYaml .Values.be.probes.liveness | nindent 12 }}
+          resources: {{- toYaml .Values.be.resources | nindent 12 }}
+          securityContext: {{- toYaml .Values.be.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.be.tmpSizeLimit }}
+      {{- with .Values.be.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.be.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.be.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}

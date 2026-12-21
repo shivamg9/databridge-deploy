@@ -1,0 +1,51 @@
+{{- if .Values.be.release.enabled }}
+# Runs before the new pods on every install and upgrade: migrations, the jobs role's grants, then the seed (the first
+# Platform Admin, the source and mapping, the NSIPA Registry destination, default settings). Every step is idempotent.
+# Migrations must stay backward-compatible: the old pods keep serving while this runs, and `helm rollback` does not
+# reverse a migration (docs/deploy-runbook.md).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "databridge-be.fullname" . }}-release
+  labels: {{- include "databridge-be.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    # Kept after success so its log can be read; replaced by the next release's Job.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ .Values.be.release.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.be.release.activeDeadlineSeconds }}
+  template:
+    metadata:
+      # Not the API pods' selector labels: the Service must never send requests to this pod.
+      labels:
+        app.kubernetes.io/name: {{ .Chart.Name }}-release
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: release
+    spec:
+      restartPolicy: Never
+      {{- include "databridge-be.pullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      securityContext: {{- toYaml .Values.be.podSecurityContext | nindent 8 }}
+      containers:
+        - name: release
+          image: {{ include "databridge-be.image" . }}
+          imagePullPolicy: {{ .Values.be.image.pullPolicy }}
+          command: ["/app/docker/release.sh"]
+          env:
+            {{- include "databridge-be.env" . | nindent 12 }}
+            - name: SEED_ON_START
+              value: "true"
+          envFrom:
+            - secretRef:
+                name: {{ .Values.be.existingSecret }}
+          resources: {{- toYaml .Values.be.release.resources | nindent 12 }}
+          securityContext: {{- toYaml .Values.be.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

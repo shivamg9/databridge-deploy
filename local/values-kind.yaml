@@ -1,0 +1,64 @@
+# Local kind test: overrides every TODO in environments/dpiforall/values.yaml, so the test also proves that file's
+# structure. Applied last:
+#   -f jobs/values.yaml (Airflow only) -f environments/dpiforall/values.yaml -f local/values-kind.yaml
+# Images are built locally and loaded into kind (tag `kind`, never pulled). NSIPA points at the stub ONLY.
+
+global:
+  hostname: ""                       # every host: http://localhost:8088
+  imageRegistry: ""
+  imagePullSecrets: []
+
+be:
+  image: {repository: databridge-be, tag: kind, pullPolicy: Never}
+  replicas: 1
+  config:
+    POSTGRES_HOST: postgres
+    FILE_STORE_ENDPOINT: http://minio:9000
+    SEED_ADMIN_EMAIL: admin@databridge.local
+    SEED_OPERATOR_EMAIL: operator@databridge.local
+    GUNICORN_WORKERS: "4"
+    # The local NSIPA Registry stub: plain HTTP is allowed for it only (INSECURE_TEST_ENDPOINT).
+    NSIPA_REGISTRY_ENDPOINT: http://nsipa-stub:8090
+    NSIPA_REGISTRY_INSECURE_TEST_ENDPOINT: "true"
+    NSIPA_REGISTRY_ALLOW_SYNTHETIC: "true"
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+fe:
+  image: {repository: databridge-fe, tag: kind, pullPolicy: Never}
+  replicas: 1
+
+route:
+  mode: ingress
+  tls: {enabled: false, secretName: ""}
+  ingress:
+    className: nginx
+    annotations:
+      nginx.ingress.kubernetes.io/proxy-body-size: 50m
+
+images:
+  airflow: {repository: databridge-jobs, tag: kind, pullPolicy: Never}
+registry:
+  secretName: ~
+workers:
+  celery: {replicas: 2}
+  persistence: {size: 1Gi}
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+    limits: {cpu: "2", memory: 2Gi}
+triggerer:
+  persistence: {size: 1Gi}
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+scheduler:
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+dagProcessor:
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+apiServer:
+  resources:
+    requests: {cpu: 100m, memory: 512Mi}
+redis:
+  persistence: {size: 512Mi}

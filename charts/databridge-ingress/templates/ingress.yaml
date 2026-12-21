@@ -1,0 +1,39 @@
+{{- include "databridge.noPlaceholders" . }}
+{{- include "databridge-ingress.check" . }}
+{{- if eq .Values.route.mode "ingress" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "databridge-ingress.labels" . | nindent 4 }}
+  {{- with .Values.route.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.route.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.route.tls.enabled }}
+  tls:
+    - hosts: [{{ .Values.global.hostname | quote }}]
+      secretName: {{ required "route.tls.secretName is required when route.tls.enabled" .Values.route.tls.secretName }}
+  {{- end }}
+  rules:
+    - {{- with .Values.global.hostname }}
+      host: {{ . | quote }}
+      {{- end }}
+      http:
+        paths:
+          - path: {{ .Values.route.be.pathPrefix }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Values.route.be.service }}
+                port: {number: {{ .Values.route.be.port }}}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Values.route.fe.service }}
+                port: {number: {{ .Values.route.fe.port }}}
+{{- end }}

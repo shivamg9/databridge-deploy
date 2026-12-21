@@ -1,0 +1,63 @@
+# databridge-fe chart defaults. Environment values go in environments/<env>/values.yaml (this chart reads
+# `global` and `fe`). The console holds no secrets.
+
+global:
+  # true only to render an unfinished environment file (lint); an install refuses TODO- placeholders.
+  allowPlaceholders: false
+  hostname: ""
+  imageRegistry: ghcr.io/shivamg9
+  imagePullSecrets: []
+
+fe:
+  image:
+    repository: ""            # empty = <global.imageRegistry>/databridge-fe
+    tag: ""                   # the short git SHA CI pushed; empty = the chart's appVersion (do not deploy that)
+    pullPolicy: IfNotPresent
+
+  replicas: 2
+
+  # Run-time console settings, served at /config.js when the container starts (no rebuild to change them).
+  # apiOrigin: where the browser sends /api/v1 requests. Empty = the same origin: the ingress routes /api to the
+  # backend (databridge-ingress). Set a full origin (https://api.example.org) only when the API has its own host.
+  apiOrigin: ""
+  pageSize: ""                # empty = the build's value (8, the console rule)
+  clockIntervalMs: ""         # empty = the build's value (30000)
+  batchPollMs: ""             # empty = the build's value (2000)
+
+  # nginx's own /api proxy, used only when a request for /api reaches the console (no ingress routing /api).
+  # Empty = http://<be.releaseName>:<be.port>.
+  backendUpstream: ""
+  be:
+    releaseName: databridge-be
+    port: 8000
+  # Largest upload nginx passes on (keep at or above the backend's max_upload_mb setting), and its read timeout.
+  clientMaxBodySize: 50m
+  proxyReadTimeout: 120s
+
+  service:
+    type: ClusterIP
+    port: 8080
+
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+
+  probes:
+    readiness: {initialDelaySeconds: 3, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3}
+    liveness: {initialDelaySeconds: 10, periodSeconds: 20, timeoutSeconds: 3, failureThreshold: 3}
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 101
+    runAsGroup: 101
+    fsGroup: 101
+    seccompProfile: {type: RuntimeDefault}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: {drop: [ALL]}
+
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}

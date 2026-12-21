@@ -1,0 +1,6 @@
+apiVersion: v2
+name: databridge-ingress
+description: Routes for CCT DataBridge - the console at /, the API at /api - as a Kubernetes Ingress or an Istio Gateway and VirtualService
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

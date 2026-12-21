@@ -1,0 +1,15 @@
+# Local test cluster (kind). The ingress controller listens on the host at http://localhost:8088.
+# Ports 3000, 8000, 8080, 8090 and 9000 stay free for the docker compose stacks.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: databridge
+networking:
+  # local/run-kind.sh drops every new connection from this pod network to an address outside it (egress guard).
+  podSubnet: 10.244.0.0/16
+  serviceSubnet: 10.96.0.0/12
+nodes:
+  - role: control-plane
+    labels:
+      ingress-ready: "true"
+    extraPortMappings:
+      - {containerPort: 80, hostPort: 8088, listenAddress: "127.0.0.1", protocol: TCP}

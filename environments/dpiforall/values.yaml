@@ -1,0 +1,98 @@
+# CCT DataBridge on the dpiforall Kubernetes cluster: every infrastructure-specific value, in one file shared by all
+# four releases (databridge-be, databridge-jobs, databridge-fe, databridge-ingress). Each chart reads its own keys:
+#   global, be  -> charts/databridge-be        global, fe -> charts/databridge-fe
+#   global, route -> charts/databridge-ingress  top-level Airflow keys (images, registry, workers...) -> jobs/
+#
+# Every line marked TODO(dpiforall) must be filled in before the first install. Placeholders are "TODO-..."
+# strings: the DataBridge charts refuse to install while any is left, and in the Airflow values they fail the image
+# pull, so a forgotten one cannot go live silently. `scripts/check-ready.sh environments/dpiforall/values.yaml` lists
+# what is left.
+#
+# Values that are secrets (passwords, keys, the NSIPA signature, connection strings with passwords) are NOT here:
+# they are in the Secrets listed in secrets/README.md, created before install (External Secrets or kubectl).
+# Infrastructure hosts that appear inside those Secrets are marked TODO(dpiforall) in secrets/ as well:
+#   - the Airflow metadata database host and name (databridge-airflow-metadata: connection)
+#   - the DataBridge database host as the jobs engine sees it (databridge-jobs-secrets: AIRFLOW_CONN_DATABRIDGE_DB)
+#   - the file store endpoint and bucket as the jobs engine sees them (AIRFLOW_CONN_DATABRIDGE_FILESTORE)
+#
+# Namespace: TODO(dpiforall) - every release goes in the same namespace, given with `helm -n <namespace>`
+# (docs/deploy-runbook.md). Suggested: databridge.
+
+global:
+  hostname: TODO-HOSTNAME                     # TODO(dpiforall): public host name, e.g. databridge.<cluster domain>
+  imageRegistry: ghcr.io/shivamg9             # TODO(dpiforall): or the cluster's mirror of ghcr.io
+  imagePullSecrets:
+    - name: TODO-PULL-SECRET                  # TODO(dpiforall): docker-registry Secret for ghcr.io (private images)
+
+# ---- databridge-be -----------------------------------------------------------------------------------------------
+be:
+  image:
+    tag: TODO-SHORT-SHA                       # TODO(dpiforall): the databridge-be short git SHA to deploy
+  replicas: 2
+  config:
+    POSTGRES_HOST: TODO-POSTGRES-HOST         # TODO(dpiforall): DataBridge database host
+    POSTGRES_PORT: "5432"                     # TODO(dpiforall): check
+    POSTGRES_DB: databridge                   # TODO(dpiforall): check the database name
+    POSTGRES_USER: databridge                 # TODO(dpiforall): check the owner role
+    FILE_STORE_ENDPOINT: TODO-MINIO-ENDPOINT  # TODO(dpiforall): MinIO / S3 endpoint, e.g. http://minio.minio:9000
+    FILE_STORE_BUCKET: databridge-uploads     # TODO(dpiforall): check the bucket name
+    SEED_ADMIN_EMAIL: TODO-ADMIN-EMAIL        # TODO(dpiforall): the first Platform Admin's e-mail
+    SEED_OPERATOR_EMAIL: TODO-OPERATOR-EMAIL  # TODO(dpiforall): the first Operator's e-mail (maker-checker needs two people)
+    SEED_READONLY_EMAIL: ""                   # optional
+    # The NSIPA Registry. The signature is AIRFLOW_CONN_NSIPA_REGISTRY in databridge-jobs-secrets.
+    NSIPA_REGISTRY_ENDPOINT: TODO-NSIPA-ENDPOINT        # TODO(dpiforall): e.g. https://staff-nsr.openg2p.dpiforall.com
+    NSIPA_REGISTRY_ALLOW_SYNTHETIC: "false"             # TODO(dpiforall): true only for a TEST registry that accepts synthetic records
+    NSIPA_REGISTRY_SEND_IDEMPOTENCY_HEADER: "false"     # as in the 2026-12-21 TEST run
+    NSIPA_REGISTRY_SEND_CLIENT_HEADERS: "false"         # Content-Type only, as in the 2026-12-21 TEST run
+    NSIPA_REGISTRY_POOL_SLOTS: "2"                      # keep equal to NSIPA_REGISTRY_POOL_SLOTS under env: below
+  # TODO(dpiforall): size for the cluster.
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+
+# ---- databridge-fe -----------------------------------------------------------------------------------------------
+fe:
+  image:
+    tag: TODO-SHORT-SHA                       # TODO(dpiforall): the databridge-fe short git SHA to deploy
+  replicas: 2
+  apiOrigin: ""                               # same origin: the ingress routes /api to the backend
+  # TODO(dpiforall): size for the cluster.
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi}
+
+# ---- databridge-ingress ------------------------------------------------------------------------------------------
+route:
+  mode: istio                                 # TODO(dpiforall): istio or ingress
+  tls:
+    enabled: true
+    secretName: TODO-TLS-SECRET               # TODO(dpiforall): Istio credentialName (in the gateway's namespace) or Ingress TLS Secret
+  istio:
+    existingGateway: ""                       # TODO(dpiforall): e.g. istio-system/public to reuse the cluster's gateway; empty = create one
+    gateway:
+      selector:
+        istio: ingressgateway                 # TODO(dpiforall): the ingress gateway's pod labels
+  ingress:
+    className: ""                             # TODO(dpiforall): only for mode: ingress
+    annotations: {}
+
+# ---- databridge-jobs (apache-airflow/airflow 1.22.0; base values in jobs/values.yaml) ------------------------------
+images:
+  airflow:
+    repository: ghcr.io/shivamg9/databridge-jobs   # TODO(dpiforall): or the cluster's mirror
+    tag: TODO-SHORT-SHA                       # TODO(dpiforall): the databridge-jobs short git SHA to deploy
+registry:
+  secretName: TODO-PULL-SECRET                # TODO(dpiforall): the same pull Secret as global.imagePullSecrets
+env:
+  - {name: NSIPA_REGISTRY_POOL_SLOTS, value: "2"}
+  - {name: AIRFLOW_BACKEND_API_USERNAME, value: "databridge-be"}
+  - {name: AIRFLOW_ADMIN_USERNAME, value: "airflow"}
+workers:
+  celery:
+    replicas: 2
+  persistence:
+    size: 10Gi                                # TODO(dpiforall): storage class and size for task logs
+  # TODO(dpiforall): size for the cluster.
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {cpu: "2", memory: 3Gi}

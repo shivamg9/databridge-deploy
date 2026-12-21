@@ -1,0 +1,21 @@
+{{- if .Values.be.hpa.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "databridge-be.fullname" . }}
+  labels: {{- include "databridge-be.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "databridge-be.fullname" . }}
+  minReplicas: {{ .Values.be.hpa.minReplicas }}
+  maxReplicas: {{ .Values.be.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.be.hpa.targetCPUUtilizationPercentage }}
+{{- end }}

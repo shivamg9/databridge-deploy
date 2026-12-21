@@ -1,0 +1,11 @@
+databridge-be {{ include "databridge-be.tag" . }} is installed as {{ include "databridge-be.fullname" . }} in {{ .Release.Namespace }}.
+{{- if not .Values.be.image.tag }}
+
+WARNING: be.image.tag is not set, so the image tag is "{{ .Chart.AppVersion }}". Deploy the short git SHA CI pushed.
+{{- end }}
+
+Release Job log (migrations, grants, seed):
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "databridge-be.fullname" . }}-release
+
+Health:
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "databridge-be.fullname" . }} -- python /app/docker/healthcheck.py && echo healthy
